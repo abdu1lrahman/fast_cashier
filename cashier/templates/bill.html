@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Checkout</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#f4f5f7; color:#1d2330; margin:0; padding:24px 16px; }
+  main { max-width:560px; margin:auto; background:#fff; border-radius:12px; padding:24px; box-shadow:0 4px 20px #0001; }
+  header { display:flex; justify-content:space-between; align-items:center; }
+  h1 { font-size:1.4rem; margin:0; }
+  #conn { font-size:.85rem; color:#667; }
+  #scan { padding:10px 14px; border-radius:8px; margin:16px 0; background:#eef0f4; }
+  #scan.ok { background:#e3f6e8; color:#17662f; }
+  #scan.bad { background:#fdeaea; color:#9b1c1c; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:10px 4px; border-bottom:1px solid #e5e7eb; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  .total { display:flex; justify-content:space-between; font-size:1.5rem; font-weight:700; margin:18px 0; }
+  button { width:100%; padding:14px; border:0; border-radius:8px; background:#2456d6; color:#fff; font-size:1rem; cursor:pointer; }
+  button:disabled { background:#aab; cursor:default; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">Waiting for items</h1><span id="conn">Connecting…</span></header>
+  <div id="scan">No scans yet</div>
+  <table>
+    <thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
+    <tbody id="items"></tbody>
+  </table>
+  <div class="total"><span>Total</span><span id="total">0.00</span></div>
+  <button id="close" disabled>Close bill / next customer</button>
+  {% csrf_token %}
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+let billId = null;
+
+function render({ bill, last_scan }) {
+  billId = bill ? bill.id : null;
+  $('title').textContent = bill ? `Bill #${bill.id}` : 'Waiting for items';
+  $('total').textContent = bill ? bill.total : '0.00';
+  $('close').disabled = !bill;
+  $('items').replaceChildren(...(bill ? bill.items : []).map(item => {
+    const row = document.createElement('tr');
+    for (const value of [item.name, item.quantity, item.unit_price, item.subtotal]) {
+      row.insertCell().textContent = value;
+    }
+    return row;
+  }));
+  if (last_scan) {
+    const time = new Date(last_scan.time).toLocaleTimeString();
+    $('scan').textContent = `${time}: ${last_scan.message}`;
+    $('scan').className = last_scan.ok ? 'ok' : 'bad';
+  }
+}
+
+async function refresh() {
+  const res = await fetch("{% url 'current_bill' %}", { cache: 'no-store' });
+  if (!res.ok) throw new Error(res.status);
+  render(await res.json());
+}
+
+// Waits for each request to finish before scheduling the next one
+async function poll() {
+  try { await refresh(); $('conn').textContent = '🟢 Live'; }
+  catch { $('conn').textContent = '🔴 Disconnected'; }
+  setTimeout(poll, 1000);
+}
+
+$('close').onclick = async () => {
+  if (!billId || !confirm(`Close bill #${billId}?`)) return;
+  const res = await fetch(`/api/bill/${billId}/close/`, {
+    method: 'POST', headers: { 'X-CSRFToken': csrf }
+  });
+  if (!res.ok) alert('Could not close the bill');
+};
+
+poll();
+</script>
+</body>
+</html>
