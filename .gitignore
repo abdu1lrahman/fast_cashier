@@ -4,3 +4,4 @@ yolo26n.pt
 yolov8n.pt
 yolo26s.pt
 .vscode/
+db.sqlite3
